@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>存證信函套版工具</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="container">
+
+  <header class="site-header">
+    <h1>存證信函批次套版工具</h1>
+    <p class="subtitle">資料全程留在本機，不上傳任何伺服器</p>
+  </header>
+
+  <div class="status-bar">
+    字型狀態：<span id="status-font">載入中…</span>
+    <div class="font-progress"><div class="font-progress-bar" id="font-bar"></div></div>
+  </div>
+
+  <section class="action-section">
+    <button class="btn btn-primary" id="btn-test" disabled>
+      產生空白框架測試 PDF（M1 驗收）
+    </button>
+    <div class="message" id="msg"></div>
+  </section>
+
+</div>
+
+<!-- 第三方函式庫（CDN） -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://unpkg.com/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+<!-- 應用程式腳本 -->
+<script src="js/config.js"></script>
+<script src="js/pdfEngine.js"></script>
+
+<script>
+  // 字型 CDN：Noto Serif TC Regular（OTF，約 16 MB，首次載入較慢）
+  const FONT_URL =
+    'https://cdn.jsdelivr.net/gh/googlefonts/noto-cjk@main' +
+    '/Serif/OTF/TraditionalChinese/NotoSerifCJKtc-Regular.otf';
+
+  let fontBytes = null;
+
+  async function loadFont() {
+    const statusEl = document.getElementById('status-font');
+    const barEl    = document.getElementById('font-bar');
+    try {
+      const res = await fetch(FONT_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const total  = Number(res.headers.get('Content-Length')) || 0;
+      const reader = res.body.getReader();
+      const chunks = [];
+      let   received = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        if (total) barEl.style.width = Math.round(received / total * 100) + '%';
+      }
+
+      const merged = new Uint8Array(received);
+      let   offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.length; }
+
+      fontBytes = merged;
+      barEl.style.width = '100%';
+      statusEl.textContent = '就緒';
+      statusEl.style.color = '#2a7a2a';
+      document.getElementById('btn-test').disabled = false;
+    } catch (e) {
+      statusEl.textContent = '載入失敗：' + e.message;
+      console.error(e);
+    }
+  }
+
+  document.getElementById('btn-test').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-test');
+    const msg = document.getElementById('msg');
+    btn.disabled = true;
+    btn.textContent = '產生中…';
+    msg.textContent = '';
+    msg.className = 'message';
+    try {
+      const pdfBytes = await generatePdf(fontBytes);
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href     = url;
+      a.download = '存證信函_框架測試.pdf';
+      a.click();
+      URL.revokeObjectURL(url);
+      msg.textContent = 'PDF 已下載，請對照官方存證信函用紙檢查版面。';
+      msg.className = 'message ok';
+    } catch (e) {
+      msg.textContent = '產生失敗：' + e.message;
+      msg.className = 'message error';
+      console.error(e);
+    }
+    btn.disabled = false;
+    btn.textContent = '產生空白框架測試 PDF（M1 驗收）';
+  });
+
+  loadFont();
+</script>
+</body>
+</html>
